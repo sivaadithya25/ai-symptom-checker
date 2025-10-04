@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Powered Symptom Checker</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='ai_style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <div class="header-content">
+                <h2><i class="fas fa-robot"></i> AI Medical Assistant</h2>
+                <p>Advanced AI-powered symptom analysis and medical guidance</p>
+                <div class="ai-indicator">
+                    <span class="ai-dot"></span>
+                    <span>AI Active</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="chat-box" id="chat-box">
+            <!-- Messages will appear here -->
+        </div>
+        
+        <div class="suggestion-box" id="suggestion-box" style="display: none;">
+            <div class="suggestions-header">Quick Suggestions:</div>
+            <div class="suggestions" id="suggestions"></div>
+            <div class="selected-symptoms" id="selected-symptoms" style="display: none;">
+                <div class="selected-header">Selected Symptoms:</div>
+                <div class="selected-list" id="selected-list"></div>
+                <button id="send-selected-btn" class="send-selected-btn">
+                    <i class="fas fa-paper-plane"></i> Send Selected
+                </button>
+            </div>
+        </div>
+        
+        <div class="chat-input">
+            <div class="input-container">
+                <input type="text" id="message-input" placeholder="Describe your symptoms in detail..." autocomplete="off">
+                <button id="send-button">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+            <div class="input-actions">
+                <button id="reset-button" class="action-btn">
+                    <i class="fas fa-refresh"></i> Reset
+                </button>
+                <button id="voice-button" class="action-btn">
+                    <i class="fas fa-microphone"></i> Voice
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="typing-indicator" id="typing-indicator" style="display: none;">
+        <div class="typing-dots">
+            <span></span>
+            <span></span>
+            <span></span>
+        </div>
+        <span>AI is analyzing...</span>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const socket = io();
+            const chatBox = document.getElementById('chat-box');
+            const messageInput = document.getElementById('message-input');
+            const sendButton = document.getElementById('send-button');
+            const resetButton = document.getElementById('reset-button');
+            const voiceButton = document.getElementById('voice-button');
+            const suggestionBox = document.getElementById('suggestion-box');
+            const suggestions = document.getElementById('suggestions');
+            const typingIndicator = document.getElementById('typing-indicator');
+            const selectedSymptoms = document.getElementById('selected-symptoms');
+            const selectedList = document.getElementById('selected-list');
+            const sendSelectedBtn = document.getElementById('send-selected-btn');
+
+            let isTyping = false;
+            let selectedSymptomList = [];
+
+            // Function to add a message to the chat box
+            function addMessage(message, sender, type = 'text', suggestions = []) {
+                const messageElement = document.createElement('div');
+                messageElement.classList.add('message', sender, type);
+                
+                // Format message with enhanced styling
+                let formattedMessage = message.replace(/\n/g, '<br>');
+                formattedMessage = formattedMessage.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+                formattedMessage = formattedMessage.replace(/⚠️/g, '<span class="warning">⚠️</span>');
+                formattedMessage = formattedMessage.replace(/✅/g, '<span class="success">✅</span>');
+                formattedMessage = formattedMessage.replace(/🤖/g, '<span class="ai-icon">🤖</span>');
+                
+                messageElement.innerHTML = formattedMessage;
+                chatBox.appendChild(messageElement);
+                
+                // Add suggestions if provided
+                if (suggestions && suggestions.length > 0) {
+                    showSuggestions(suggestions);
+                }
+                
+                // Scroll to the bottom
+                chatBox.scrollTop = chatBox.scrollHeight;
+            }
+
+            // Function to show typing indicator
+            function showTyping() {
+                if (!isTyping) {
+                    isTyping = true;
+                    const typingElement = document.createElement('div');
+                    typingElement.classList.add('message', 'bot', 'typing');
+                    typingElement.innerHTML = '<div class="typing-dots"><span></span><span></span><span></span></div><span>AI is analyzing...</span>';
+                    chatBox.appendChild(typingElement);
+                    chatBox.scrollTop = chatBox.scrollHeight;
+                }
+            }
+
+            // Function to hide typing indicator
+            function hideTyping() {
+                const typingElements = chatBox.querySelectorAll('.typing');
+                typingElements.forEach(el => el.remove());
+                isTyping = false;
+            }
+
+            // Function to show suggestions
+            function showSuggestions(suggestionList) {
+                suggestions.innerHTML = '';
+                selectedSymptomList = []; // Reset selected symptoms
+                updateSelectedDisplay();
+                
+                suggestionList.forEach(suggestion => {
+                    const suggestionElement = document.createElement('button');
+                    suggestionElement.classList.add('suggestion-btn');
+                    suggestionElement.textContent = suggestion;
+                    suggestionElement.onclick = () => {
+                        toggleSymptomSelection(suggestion, suggestionElement);
+                    };
+                    suggestions.appendChild(suggestionElement);
+                });
+                suggestionBox.style.display = 'block';
+            }
+
+            // Function to toggle symptom selection
+            function toggleSymptomSelection(symptom, element) {
+                if (selectedSymptomList.includes(symptom)) {
+                    // Remove from selection
+                    selectedSymptomList = selectedSymptomList.filter(s => s !== symptom);
+                    element.classList.remove('selected');
+                } else {
+                    // Add to selection
+                    selectedSymptomList.push(symptom);
+                    element.classList.add('selected');
+                }
+                updateSelectedDisplay();
+            }
+
+            // Function to update selected symptoms display
+            function updateSelectedDisplay() {
+                if (selectedSymptomList.length > 0) {
+                    selectedList.innerHTML = '';
+                    selectedSymptomList.forEach(symptom => {
+                        const selectedElement = document.createElement('div');
+                        selectedElement.classList.add('selected-item');
+                        selectedElement.innerHTML = `
+                            <span>${symptom}</span>
+                            <button class="remove-btn" onclick="removeSelectedSymptom('${symptom}')">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        `;
+                        selectedList.appendChild(selectedElement);
+                    });
+                    selectedSymptoms.style.display = 'block';
+                } else {
+                    selectedSymptoms.style.display = 'none';
+                }
+            }
+
+            // Function to remove selected symptom
+            window.removeSelectedSymptom = function(symptom) {
+                selectedSymptomList = selectedSymptomList.filter(s => s !== symptom);
+                updateSelectedDisplay();
+                
+                // Update suggestion button state
+                const suggestionButtons = suggestions.querySelectorAll('.suggestion-btn');
+                suggestionButtons.forEach(btn => {
+                    if (btn.textContent === symptom) {
+                        btn.classList.remove('selected');
+                    }
+                });
+            };
+
+            // Function to hide suggestions
+            function hideSuggestions() {
+                suggestionBox.style.display = 'none';
+                selectedSymptomList = [];
+                updateSelectedDisplay();
+            }
+
+            // Function to send selected symptoms
+            function sendSelectedSymptoms() {
+                if (selectedSymptomList.length > 0) {
+                    const message = selectedSymptomList.join(', ');
+                    addMessage(message, 'user');
+                    showTyping();
+                    socket.emit('send_message', { message: message });
+                    hideSuggestions();
+                }
+            }
+
+            // Listen for responses from the server
+            socket.on('response', (data) => {
+                hideTyping();
+                addMessage(data.message, 'bot', data.type || 'text', data.suggestions || []);
+            });
+
+            // Function to send a message
+            function sendMessage() {
+                const message = messageInput.value.trim();
+                if (message) {
+                    addMessage(message, 'user');
+                    showTyping();
+                    socket.emit('send_message', { message: message });
+                    messageInput.value = '';
+                    hideSuggestions();
+                }
+            }
+
+            // Function to reset conversation
+            function resetConversation() {
+                socket.emit('reset_conversation');
+                hideSuggestions();
+            }
+
+            // Event listeners
+            sendButton.addEventListener('click', sendMessage);
+            resetButton.addEventListener('click', resetConversation);
+            sendSelectedBtn.addEventListener('click', sendSelectedSymptoms);
+            
+            messageInput.addEventListener('keypress', (event) => {
+                if (event.key === 'Enter') {
+                    sendMessage();
+                }
+            });
+
+            // Voice input (placeholder for future implementation)
+            voiceButton.addEventListener('click', () => {
+                alert('Voice input feature coming soon!');
+            });
+
+            // Auto-focus input
+            messageInput.focus();
+        });
+    </script>
+</body>
+</html>
